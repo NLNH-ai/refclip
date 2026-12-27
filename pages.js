@@ -75,11 +75,183 @@ form.onsubmit = event => {
     links.add(url);
   }
   if (!links.size) { show('영상 링크를 먼저 붙여넣어 주세요.', true); input.focus(); return; }
-  const data = new URLSearchParams({links: [...links].join('\n'), quality: document.querySelector('#quality').value});
-  if (data.toString().length > 60000) { show('링크 수가 많습니다. 나누어 진행해 주세요.', true); return; }
-  show('새 탭에서 내용을 확인하고 다운로드를 누르세요. 연결이 되지 않으면 이 PC에서 Refclip Web을 먼저 실행해 주세요.');
-  window.open('http://127.0.0.1:48631/#import?' + data, '_blank', 'noopener,noreferrer');
+  const quality = document.querySelector('#quality').value;
+  for (const url of links) enqueue(url, quality);
+  input.value = '';
+  updateInput();
+  document.querySelector('#queue').hidden = false;
+  document.querySelector('#queue').scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  runQueue();
 };
+
+const jobs = new Map();
+const recent = document.querySelector('#recent');
+let running = false;
+const sizeLabel = size => (size / 1048576).toFixed(1) + ' MB';
+
+function element(parent, tag, text, style) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (style) node.className = style;
+  parent.append(node);
+  return node;
+}
+
+function enqueue(url, quality) {
+  const key = url + ' ' + quality;
+  const existing = jobs.get(key);
+  if (existing) {
+    if (existing.pending || existing.controller) return;
+    remove(existing);
+  }
+  const youtube = url.startsWith('https://www.youtube.com/');
+  const id = youtube ? new URL(url).searchParams.get('v') : url.split('/').at(-2);
+  const row = element(recent, 'article', '', 'clip');
+  const icon = element(row, 'span', '', 'service');
+  icon.append(document.querySelector('.platforms use[href="#' + (youtube ? 'youtube' : 'instagram') + '"]').parentNode.cloneNode(true));
+  const info = element(row, 'div', '', 'row-info');
+  const title = element(info, 'h3', (youtube ? 'YouTube' : 'Instagram Reels') + ' · ' + id);
+  const status = element(info, 'p', '대기 중');
+  status.setAttribute('role', 'status');
+  const progress = element(info, 'progress');
+  progress.setAttribute('aria-label', '파일 준비 및 다운로드 진행률');
+  progress.hidden = true;
+  const actions = element(row, 'div', '', 'row-actions');
+  const job = {key, url, id, quality, row, title, status, progress, actions, pending: true};
+  jobs.set(key, job);
+  element(actions, 'button', '취소').onclick = () => remove(job);
+}
+
+function release(job) {
+  clearTimeout(job.expiry);
+  if (job.file) URL.revokeObjectURL(job.file);
+  job.file = null;
+}
+
+function remove(job) {
+  job.controller?.abort();
+  release(job);
+  job.row.remove();
+  jobs.delete(job.key);
+  document.querySelector('#queue').hidden = !jobs.size;
+}
+
+document.querySelector('#clear-list').onclick = () => {
+  for (const job of jobs.values()) if (!job.pending && !job.controller) remove(job);
+};
+
+function retryButton(job) {
+  job.actions.replaceChildren();
+  element(job.actions, 'button', '재시도').onclick = () => {
+    enqueue(job.url, job.quality);
+    runQueue();
+  };
+}
+
+async function runQueue() {
+  if (running) return;
+  running = true;
+  try {
+    for (const job of jobs.values()) {
+      if (!job.pending) continue;
+      job.pending = false;
+      job.controller = new AbortController();
+      job.status.textContent = '영상 정보 확인 중…';
+      job.progress.hidden = false;
+      const warmup = setTimeout(() => {
+        job.status.textContent = '서버에서 영상을 준비하고 있습니다. 첫 요청은 1분 이상 걸릴 수 있어요.';
+      }, 7000);
+      const timer = setTimeout(() => job.controller.abort(), 390000);
+      try {
+        const video = await requestVideo(job);
+        clearTimeout(warmup);
+        const blob = await readMp4(video.response, job);
+        if (!job.row.isConnected) continue;
+        save(job, video, blob);
+      } catch (err) {
+        if (!job.row.isConnected) continue;
+        job.status.className = 'failed';
+        job.status.textContent = job.controller.signal.aborted ? '처리 시간이 초과됐습니다. 다시 시도해 주세요.' :
+          err instanceof DownloadError ? err.message : '영상 처리 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+        retryButton(job);
+      } finally {
+        clearTimeout(warmup);
+        clearTimeout(timer);
+        job.controller = null;
+        job.progress.hidden = true;
+      }
+    }
+  } finally {
+    running = false;
+  }
+}
+
+class DownloadError extends Error {}
+async function requestVideo(job) {
+  const server = document.querySelector('meta[name="refclip-api"]').content;
+  const response = await fetch(server + '/api/download', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({url: job.url, quality: job.quality}),
+    signal: job.controller.signal, credentials: 'omit', cache: 'no-store',
+    redirect: 'error', referrerPolicy: 'no-referrer'
+  });
+  if (!response.ok) {
+    const message = response.headers.get('content-type')?.includes('application/json') ?
+      (await response.json()).error : '';
+    if (typeof message === 'string' && message.length && message.length <= 150) throw new DownloadError(message);
+    if (response.status === 429) throw new DownloadError('요청이 많습니다. 잠시 후 다시 시도해 주세요.');
+    throw new DownloadError('영상을 준비하지 못했습니다. 링크와 공개 상태를 확인해 주세요.');
+  }
+  const disposition = response.headers.get('content-disposition') || '';
+  const encoded = /filename\*=utf-8''([^;]+)/i.exec(disposition);
+  const name = encoded ? decodeURIComponent(encoded[1]) : /filename="([^"]+)"/i.exec(disposition)?.[1];
+  return {response, title: name?.replace(/\.mp4$/i, '')};
+}
+
+async function readMp4(response, job) {
+  const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (type !== 'video/mp4' || !response.body) {
+    throw new DownloadError('영상 파일을 받지 못했습니다. 공개 상태와 링크를 확인해 주세요.');
+  }
+  const total = Number(response.headers.get('content-length'));
+  const reader = response.body.getReader();
+  const parts = [];
+  let size = 0;
+  if (total > 0) job.progress.max = total;
+  for (;;) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > 96 * 1024 * 1024) {
+      await reader.cancel();
+      throw new DownloadError('96MB를 초과했습니다. 화질을 낮춰 주세요.');
+    }
+    parts.push(value);
+    if (total > 0) job.progress.value = size;
+    job.status.textContent = '파일 받는 중 · ' + sizeLabel(size) + (total > 0 ? ' / ' + sizeLabel(total) : '');
+  }
+  const blob = new Blob(parts, {type: 'video/mp4'});
+  if (size < 16 || await blob.slice(4, 8).text() !== 'ftyp' ||
+      (total > 0 && !response.headers.has('content-encoding') && total !== size)) {
+    throw new DownloadError('온전한 MP4 파일을 받지 못했습니다. 다시 시도해 주세요.');
+  }
+  return blob;
+}
+
+function save(job, video, blob) {
+  const title = typeof video.title === 'string' ? video.title.replace(/[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0,75) : '';
+  if (title) job.title.textContent = title;
+  job.file = URL.createObjectURL(blob);
+  job.actions.replaceChildren();
+  const link = element(job.actions, 'a', '다시 저장');
+  link.href = job.file;
+  link.download = (title || 'Refclip [' + job.id + ']') + '.mp4';
+  link.click();
+  job.status.className = 'ready';
+  job.status.textContent = 'MP4 · ' + sizeLabel(blob.size) + ' · 브라우저 다운로드 목록을 확인하세요.';
+  job.expiry = setTimeout(() => { release(job); retryButton(job); }, 120000);
+}
+
 document.querySelectorAll('[data-dialog]').forEach(button => {
   button.onclick = () => {
     button.closest('dialog')?.close();
