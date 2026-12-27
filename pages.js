@@ -238,6 +238,13 @@ async function readMp4(response, job) {
   return blob;
 }
 
+function resolutionLabel(response) {
+  const match = /^([1-9]\d{0,4})x([1-9]\d{0,4})$/i.exec(response.headers.get('X-Video-Resolution') || '');
+  if (!match) return 'MP4';
+  const [, width, height] = match;
+  return Math.min(Number(width), Number(height)) + 'p · ' + width + '×' + height;
+}
+
 function save(job, video, blob) {
   const title = typeof video.title === 'string' ? video.title.replace(/[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0,75) : '';
   if (title) job.title.textContent = title;
@@ -248,7 +255,7 @@ function save(job, video, blob) {
   link.download = (title || 'Refclip [' + job.id + ']') + '.mp4';
   link.click();
   job.status.className = 'ready';
-  job.status.textContent = 'MP4 · ' + sizeLabel(blob.size) + ' · 브라우저 다운로드 목록을 확인하세요.';
+  job.status.textContent = resolutionLabel(video.response) + ' · ' + sizeLabel(blob.size) + ' · 브라우저 다운로드 목록을 확인하세요.';
   job.expiry = setTimeout(() => { release(job); retryButton(job); }, 120000);
 }
 
