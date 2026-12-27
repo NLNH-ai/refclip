@@ -1,0 +1,208 @@
+"""One short-lived download per process. No persistent library or account cookies."""
+
+import asyncio
+import http.client
+import json
+import os
+import re
+import signal
+import sys
+import tempfile
+import time
+from collections import deque
+from pathlib import Path
+
+from starlette.applications import Starlette
+from starlette.middleware.cors import CORSMiddleware
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse
+from starlette.routing import Route
+
+
+ORIGIN = os.getenv("REFCLIP_ORIGIN", "https://nlnh-ai.github.io")
+YOUTUBE = re.compile(r"https://www\.youtube\.com/watch\?v=(?!videoseries)([a-zA-Z0-9_-]{11})")
+REEL = re.compile(r"https://www\.instagram\.com/reel/([a-zA-Z0-9_-]{6,24})/")
+SHARE = re.compile(r"https://www\.instagram\.com/share/reel/([a-zA-Z0-9_-]{6,24})/")
+REDIRECT = re.compile(
+    r"(?:https://(?:www\.|m\.)?instagram\.com)?/"
+    r"(?:(?!share/)[a-zA-Z0-9_][a-zA-Z0-9_.]{0,29}/)?reels?/([a-zA-Z0-9_-]{6,24})/?(?:[?#][^\s\\]*)?"
+)
+QUALITIES = {"best": "res", "1080p": "res:1080", "720p": "res:720"}
+MAX_BYTES = 96 * 1024 * 1024
+HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+starts = deque()
+worker = asyncio.Lock()
+
+
+class DownloadError(Exception):
+    def __init__(self, message, status=422):
+        super().__init__(message)
+        self.status = status
+
+
+async def _read_input(request):
+    if request.headers.get("origin") != ORIGIN:
+        raise DownloadError("Refclip 사이트에서 다시 시도해 주세요.", 403)
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise DownloadError("JSON 형식만 지원합니다.", 415)
+    body = bytearray()
+    async for part in request.stream():
+        if len(body) + len(part) > 2048:
+            raise DownloadError("링크 한 개씩 요청해 주세요.", 413)
+        body.extend(part)
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError):
+        data = None
+    if not isinstance(data, dict) or set(data) != {"url", "quality"}:
+        raise DownloadError("링크와 화질을 확인해 주세요.", 400)
+    url, quality = data["url"], data["quality"]
+    if not isinstance(url, str) or not (YOUTUBE.fullmatch(url) or REEL.fullmatch(url) or SHARE.fullmatch(url)):
+        raise DownloadError("유튜브 영상 또는 인스타그램 릴스의 원본 링크를 입력해 주세요.", 400)
+    if not isinstance(quality, str) or quality not in QUALITIES:
+        raise DownloadError("지원하는 화질을 선택해 주세요.", 400)
+    return url, quality
+
+
+def _resolve_share(token):
+    # Read the first redirect only. Never follow its target or forward its query.
+    connection = http.client.HTTPSConnection("www.instagram.com", timeout=10)
+    try:
+        connection.request("GET", f"/share/reel/{token}/")
+        response = connection.getresponse()
+        match = REDIRECT.fullmatch(response.getheader("Location", ""))
+        if response.status in {301, 302, 303, 307, 308} and match:
+            return f"https://www.instagram.com/reel/{match.group(1)}/"
+    except (OSError, http.client.HTTPException):
+        pass
+    finally:
+        connection.close()
+    raise DownloadError("릴스를 열고 /reel/이 포함된 원본 주소를 복사해 주세요.")
+
+
+def _command(url, quality):
+    reel = REEL.fullmatch(url)
+    return [
+        sys.executable, "-I", "-m", "yt_dlp", "--ignore-config", "--no-plugin-dirs",
+        "--no-cache-dir", "--no-remote-components", "--no-js-runtimes", "--js-runtimes", "node",
+        "--use-extractors", "instagram" if reel else "youtube",
+        "--no-playlist", "--playlist-end", "1", "--no-simulate", "--no-progress",
+        "--match-filters", "!is_live & live_status!=?is_upcoming & duration<=?900",
+        "--socket-timeout", "12", "--retries", "1", "--extractor-retries", "1",
+        "--fragment-retries", "1", "--abort-on-unavailable-fragments",
+        "--max-filesize", str(MAX_BYTES), "-o", "clip.%(ext)s",
+        "-f", "bv*+ba/b/bv" if reel else "bv*+ba/b",
+        "--format-sort-force", "-S", QUALITIES[quality] + ",vcodec:h264,lang,acodec:aac",
+        "--merge-output-format", "mp4", "--remux-video", "mp4", "--encoding", "utf-8",
+        "--print", "after_move:%(title)j", "--", url,
+    ]
+
+
+def _filename(url, stdout):
+    reel = REEL.fullmatch(url)
+    video_id = (reel or YOUTUBE.fullmatch(url)).group(1)
+    try:
+        title = json.loads(stdout)
+    except ValueError:
+        title = None
+    title = title if isinstance(title, str) else ""
+    clean = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\udfff]', "", title)
+    clean = " ".join(clean.split())[:48].strip(". ") or "Refclip"
+    return f"{clean} [{'IG ' if reel else ''}{video_id}].mp4"
+
+
+async def prepare(url, quality, directory):
+    share = SHARE.fullmatch(url)
+    if share:
+        url = await asyncio.to_thread(_resolve_share, share.group(1))
+    # No shell, user-supplied paths or remote options. Kill the whole Linux process
+    # group (including ffmpeg and Node) if the request is cancelled or times out.
+    proc = await asyncio.create_subprocess_exec(
+        *_command(url, quality), cwd=directory,
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL, start_new_session=os.name == "posix",
+    )
+    try:
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=150)
+    except TimeoutError:
+        raise DownloadError("처리 시간이 초과됐습니다. 더 짧은 영상으로 시도해 주세요.", 504)
+    finally:
+        if proc.returncode is None:
+            try:
+                if os.name == "posix":
+                    os.killpg(proc.pid, signal.SIGKILL)
+                else:
+                    proc.kill()
+            except ProcessLookupError:
+                pass
+            await proc.wait()
+    path = directory / "clip.mp4"
+    if proc.returncode or path.is_symlink() or not path.is_file():
+        raise DownloadError("원본 접근이 제한되었거나 영상이 15분 또는 96MB를 초과합니다.")
+    if path.stat().st_size > MAX_BYTES:
+        raise DownloadError("96MB 이하 영상만 지원합니다. 화질을 낮춰 주세요.", 413)
+    with path.open("rb") as file:
+        if file.read(12)[4:8] != b"ftyp":
+            raise DownloadError("유효한 MP4 파일을 만들지 못했습니다.")
+    return path, _filename(url, stdout)
+
+
+async def _prepare_or_disconnect(request, url, quality, directory):
+    task = asyncio.create_task(prepare(url, quality, directory))
+    disconnected = asyncio.create_task(request.receive())
+    try:
+        await asyncio.wait((task, disconnected), return_when=asyncio.FIRST_COMPLETED)
+        if disconnected.done():
+            raise DownloadError("연결이 종료됐습니다.", 400)
+        return await task
+    finally:
+        for pending in (disconnected, task):
+            pending.cancel()
+        await asyncio.gather(disconnected, task, return_exceptions=True)
+
+
+def _reserve():
+    # These limits apply to the entire single-worker service, including requests
+    # with forged Origin headers. CORS alone does not authenticate a caller.
+    now = time.monotonic()
+    while starts and now - starts[0] >= 60:
+        starts.popleft()
+    if worker.locked() or len(starts) >= 10:
+        raise DownloadError("다른 다운로드를 처리 중입니다. 잠시 뒤 다시 시도해 주세요.", 429)
+    starts.append(now)
+
+
+class Download:
+    async def __call__(self, scope, receive, send):
+        request = Request(scope, receive)
+        sending = False
+        try:
+            url, quality = await asyncio.wait_for(_read_input(request), timeout=10)
+            _reserve()
+            async with worker:
+                with tempfile.TemporaryDirectory(prefix="refclip-") as temp:
+                    path, name = await _prepare_or_disconnect(request, url, quality, Path(temp))
+                    response = FileResponse(path, filename=name, media_type="video/mp4", headers=HEADERS)
+                    sending = True
+                    await asyncio.wait_for(response(scope, receive, send), timeout=180)
+                    return
+        except DownloadError as exc:
+            response = JSONResponse({"error": str(exc)}, status_code=exc.status, headers=HEADERS)
+        except Exception:
+            if sending:
+                raise
+            response = JSONResponse({"error": "영상을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."},
+                                    status_code=500, headers=HEADERS)
+        await response(scope, receive, send)
+
+
+async def health(request):
+    return JSONResponse({"ok": True}, headers=HEADERS)
+
+
+app = Starlette(routes=[
+    Route("/health", health),
+    Route("/api/download", Download(), methods=["POST"]),
+])
+app.add_middleware(CORSMiddleware, allow_origins=[ORIGIN], allow_methods=["POST"],
+                   allow_headers=["Content-Type"], expose_headers=["Content-Disposition"])
