@@ -282,3 +282,52 @@ progress {display: block; height: 6px; margin-top: 9px; accent-color: var(--blue
   .privacy-note {font-size: 12px}
   .privacy-note .icon {width: 16px}
 }
+
+.guide-links {border-top: 1px solid var(--line); padding-block: 42px}
+.guide-links h2 {font-size: 26px; letter-spacing: -.04em; margin-bottom: 18px}
+.guide-links div {display: grid; grid-template-columns: 1fr 1fr; gap: 16px}
+.guide-links a {display: flex; align-items: center; gap: 12px; padding: 18px; font-weight: 630; background: #f5f8fd; border-radius: 14px}
+.guide-links a::after {content: '→'; margin-left: auto; color: var(--blue); font-size: 19px}
+.guide-links a:hover {color: var(--blue); background: var(--soft)}
+.guide-links svg {width: 24px; height: 22px; flex: none}
+#share p {margin-top: 12px}
+#share input {width: 100%; margin: 20px 0; color: var(--text); padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: #f6f9fd}
+#share div {display: flex; flex-wrap: wrap; gap: 18px}
+#share .plain,#share-status {color: var(--blue); font-weight: 600}
+#share-status:empty {display: none}
+
+.reading .wrap {max-width: 1040px}
+.guide-intro {background: linear-gradient(to right,#e1f3ff 15%,#e1f3ffe6 48%,#e1f3ff18),url('./assets/scene.webp') right bottom/cover; padding-block: 72px}
+.guide-intro p {font-weight: 600; font-size: 15px; color: #375b84}
+.guide-intro h1 {font-size: clamp(33px,4vw,48px); letter-spacing: -.05em; line-height: 1.3; margin-top: 18px; text-wrap: balance; max-width: 660px}
+.guide-body {display: grid; grid-template-columns: 25% 1fr; gap: 8%; padding-block: 58px 90px}
+.guide-body aside {position: sticky; top: 32px; align-self: start; color: var(--text)}
+.guide-body ol {padding-left: 20px; color: var(--muted); font-size: 15px}
+.guide-body li {margin-top: 16px; padding-left: 3px}
+.guide-body li::marker,.related a {font-weight: 650; color: var(--blue)}
+.reading a:not(.primary,.brand):hover {text-decoration: underline; text-underline-offset: 4px}
+.guide-body p {font-size: 17px; color: var(--text); line-height: 1.83}
+.guide-body .lede {font-size: 20px; font-weight: 540; line-height: 1.7; color: var(--ink)}
+.guide-body section {scroll-margin-top: 28px; margin-top: 48px}
+.guide-body h2 {margin-bottom: 13px; font-size: 25px; line-height: 1.4; letter-spacing: -.04em}
+.guide-body p + p {margin-top: 12px}
+.guide-body .primary {margin-block: 30px 46px}
+.related {padding-top: 25px; border-top: 1px solid var(--line); color: var(--muted)}
+.related a {display: block; margin-top: 6px}
+@media (max-width: 920px) {
+  .guide-links div {grid-template-columns: 1fr; gap: 10px}
+  .guide-body {grid-template-columns: 1fr; gap: 30px; padding-block: 30px 60px}
+  .guide-body aside {position: static; border-bottom: 1px solid var(--line); padding-bottom: 26px}
+  .guide-body li {margin-top: 9px}
+  .guide-intro {padding-block: 45px; background-image: linear-gradient(100deg,#e1f3ff 15%,#e1f3ffc9 72%,#e1f3ff55),url('./assets/scene.webp')}
+}
+@media (max-width: 760px) {
+  .hero h1 {font-size: clamp(24px,7.7vw,41px)}
+  .guide-links {padding-block: 28px}
+  .guide-links h2 {font-size: 23px}
+  .guide-links a {padding: 14px 12px; gap: 9px; font-size: 15px}
+  .reading .nav .primary {min-height: 38px; font-size: 14px; padding: 0 14px}
+  .guide-body h2 {font-size: 22px}
+  .guide-body p {font-size: 16px}
+  .guide-body .lede {font-size: 18px}
+}

@@ -1,8 +1,8 @@
 # Refclip
 
-[웹사이트 열기](https://nlnh-ai.github.io/refclip/)
+[**Refclip에서 영상 저장하기**](https://nlnh-ai.github.io/refclip/) · [유튜브와 쇼츠 다운로드 방법](https://nlnh-ai.github.io/refclip/youtube/) · [인스타 릴스 1080p 화질 확인](https://nlnh-ai.github.io/refclip/instagram/)
 
-브라우저에서 유튜브·쇼츠·인스타그램 릴스를 MP4로 저장합니다. 별도 프로그램을 설치하거나 실행할 필요가 없습니다. 직접 제작했거나 다운로드 허가를 받은 공개 영상에만 사용하세요.
+Refclip(레프클립)은 브라우저에서 유튜브 영상과 쇼츠, 인스타그램 릴스를 MP4로 저장하는 도구입니다. 별도 프로그램을 설치하거나 실행할 필요가 없습니다. 직접 제작했거나 다운로드 허가를 받은 공개 영상에만 사용하세요.
 
 1. 영상 링크를 한 줄에 하나씩 붙여넣으세요.
 2. 화질을 선택하고 **다운로드**를 누르세요.

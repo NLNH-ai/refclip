@@ -321,6 +321,32 @@ function save(job, video, blob) {
   job.expiry = setTimeout(() => { release(job); retryButton(job); }, 120000);
 }
 
+// Share only the public home page, even when the current tab has query parameters.
+const siteUrl = document.querySelector('link[rel="canonical"]').href;
+const shareStatus = document.getElementById('share-status');
+document.getElementById('share').onclose = () => { shareStatus.textContent = ''; };
+document.getElementById('copy-site').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(siteUrl);
+    shareStatus.textContent = '사이트 주소를 복사했습니다.';
+  } catch {
+    document.getElementById('share-url').select();
+    shareStatus.textContent = '선택한 주소를 직접 복사해 주세요.';
+  }
+};
+if (navigator.share) {
+  const shareSite = document.getElementById('share-site');
+  shareSite.hidden = false;
+  shareSite.onclick = async () => {
+    shareStatus.textContent = '';
+    try {
+      await navigator.share({title: document.title, url: siteUrl});
+    } catch (error) {
+      if (error.name !== 'AbortError') shareStatus.textContent = '주소를 복사해 공유해 주세요.';
+    }
+  };
+}
+
 document.querySelectorAll('[data-dialog]').forEach(button => {
   button.onclick = () => {
     button.closest('dialog')?.close();
