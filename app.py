@@ -86,6 +86,17 @@ def _resolve_share(token):
     raise DownloadError("릴스를 열고 /reel/이 포함된 원본 주소를 복사해 주세요.")
 
 
+def _reel_format(quality):
+    if quality != "1080p":
+        return "bv*+ba/b/bv"
+    # Instagram may list a low-resolution combined MP4 alongside a Full HD DASH
+    # track. Match the video dimensions first, leaving audio unfiltered. Try
+    # versions with missing dimensions (?) last and verify the file with ffprobe.
+    sizes = ("[width=1080][height>=1080]", "[height=1080][width>1080]",
+             "[width=?1080][height>=?1080]", "[height=?1080][width>?1080]")
+    return "/".join(f"bv*{size}+ba/b{size}/bv{size}" for size in sizes)
+
+
 def _command(url, quality):
     reel = REEL.fullmatch(url)
     return [
@@ -97,7 +108,7 @@ def _command(url, quality):
         "--socket-timeout", "12", "--retries", "1", "--extractor-retries", "1",
         "--fragment-retries", "1", "--abort-on-unavailable-fragments",
         "--max-filesize", str(MAX_BYTES), "-o", "clip.%(ext)s",
-        "-f", "bv*+ba/b/bv" if reel else "bv*+ba/b",
+        "-f", _reel_format(quality) if reel else "bv*+ba/b",
         "--format-sort-force", "-S", QUALITIES[quality] + ",vcodec:h264,lang,acodec:aac",
         "--merge-output-format", "mp4", "--remux-video", "mp4", "--encoding", "utf-8",
         "--print", "after_move:%(title)j", "--", url,
@@ -117,7 +128,7 @@ def _filename(url, stdout):
     return f"{clean} [{'IG ' if reel else ''}{video_id}].mp4"
 
 
-def _failure(url, diagnostic):
+def _failure(url, quality, diagnostic):
     # Only return fixed messages. Diagnostics can include account or signed URL details.
     reason = (diagnostic or b"").decode("utf-8", errors="replace").lower()
     platform = "유튜브" if YOUTUBE.fullmatch(url) else "인스타그램"
@@ -131,6 +142,8 @@ def _failure(url, diagnostic):
         return DownloadError(f"{platform}에서 서버의 영상 접근을 허용하지 않았습니다.")
     if "max-filesize" in reason or "larger than" in reason or "file too large" in reason:
         return DownloadError("96MB 이하 영상만 지원합니다. 화질을 낮춰 주세요.", 413)
+    if quality == "1080p" and REEL.fullmatch(url) and "requested format is not available" in reason:
+        return DownloadError("이 릴스는 1080p로 받을 수 없습니다.", code="quality_unavailable")
     if "format is not available" in reason or "no video formats" in reason:
         return DownloadError("저장할 수 있는 영상 형식이 없습니다. 다른 공개 영상으로 시도해 주세요.")
     if "postprocessing" in reason or "ffmpeg" in reason:
@@ -279,7 +292,7 @@ async def prepare(url, quality, directory):
             await proc.wait()
     path = directory / "clip.mp4"
     if proc.returncode or path.is_symlink() or not path.is_file():
-        raise _failure(url, diagnostic)
+        raise _failure(url, quality, diagnostic)
     if path.stat().st_size > MAX_BYTES:
         raise DownloadError("96MB 이하 영상만 지원합니다. 화질을 낮춰 주세요.", 413)
     with path.open("rb") as file:
@@ -324,7 +337,7 @@ class Download:
                 with tempfile.TemporaryDirectory(prefix="refclip-") as temp:
                     path, name = await _prepare_or_disconnect(request, url, quality, Path(temp))
                     resolution = await _resolution(path)
-                    if YOUTUBE.fullmatch(url) and quality == "1080p":
+                    if quality == "1080p":
                         short_edge = min(map(int, resolution.split("x")))
                         if short_edge != 1080:
                             raise DownloadError(
