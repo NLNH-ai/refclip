@@ -31,17 +31,19 @@ REDIRECT = re.compile(
 )
 QUALITIES = {"best": "res", "1080p": "res:1080", "720p": "res:720"}
 MAX_BYTES = 96 * 1024 * 1024
-USE_ALLDL = os.getenv("REFCLIP_YOUTUBE_PROVIDER") == "alldl"
-MEDIA_URL = re.compile(r"https://fs[0-9]{1,3}\.flashydl\.space/[^\s\\#]+")
+USE_WEBDOWNLOADER = os.getenv("REFCLIP_YOUTUBE_PROVIDER") == "webdownloader"
+PROVIDER = "https://save.brianrianrehan.com"
+DOWNLOAD_API = PROVIDER + "/api/v1/download"
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 starts = deque()
 worker = asyncio.Lock()
 
 
 class DownloadError(Exception):
-    def __init__(self, message, status=422):
+    def __init__(self, message, status=422, code=None):
         super().__init__(message)
         self.status = status
+        self.code = code
 
 
 async def _read_input(request):
@@ -140,31 +142,15 @@ def _failure(url, diagnostic):
     return DownloadError("원본 접근이 제한되었거나 영상이 15분 또는 96MB를 초과합니다.")
 
 
-def _media_option(media, quality):
-    # Do not let upstream metadata turn this service into an arbitrary URL fetcher.
-    options = []
-    for item in media.get("qualities") or []:
-        if not isinstance(item, dict):
-            continue
-        label = re.fullmatch(r"([1-9]\d{2,3})p", str(item.get("quality")))
-        if label and MEDIA_URL.fullmatch(str(item.get("url"))):
-            options.append((int(label.group(1)), item["url"]))
-    if options:
-        if quality == "best":
-            return max(options)[1]
-        return min(options, key=lambda opt: (abs(opt[0] - int(quality[:-1])), opt[0]))[1]
-    link = media.get("videoUrl")
-    if not isinstance(link, str) or len(link) > 8192 or not MEDIA_URL.fullmatch(link):
-        raise DownloadError("이 유튜브 영상에 사용 가능한 공개 MP4가 없습니다.")
-    return link
-
-
-async def _public_youtube(client, url, quality, path):
-    # Only the canonical public video URL is shared. No credentials, client headers or cookies.
-    async with client.stream("GET", "https://freeapi.pro/api/alldl", params={"url": url}) as metadata:
+async def _job_data(client, method, endpoint, **kwargs):
+    async with client.stream(method, endpoint, **kwargs) as metadata:
         if metadata.status_code == 429:
             raise DownloadError("유튜브 요청이 많습니다. 잠시 후 다시 시도해 주세요.", 429)
-        if metadata.status_code != 200 or "application/json" not in metadata.headers.get("content-type", ""):
+        if metadata.status_code == 409:
+            raise DownloadError("같은 영상을 이미 준비 중입니다. 잠시 후 다시 시도해 주세요.", 409)
+        if metadata.status_code in (403, 404, 410, 422):
+            raise DownloadError("영상을 가져올 수 없습니다. 공개 상태와 주소를 확인해 주세요.")
+        if metadata.status_code not in (200, 202) or "application/json" not in metadata.headers.get("content-type", ""):
             raise DownloadError("유튜브 처리 서비스가 응답하지 않습니다. 잠시 후 다시 시도해 주세요.", 502)
         raw = bytearray()
         async for part in metadata.aiter_bytes():
@@ -172,10 +158,51 @@ async def _public_youtube(client, url, quality, path):
                 raise DownloadError("유튜브 영상 정보를 읽지 못했습니다.", 502)
             raw.extend(part)
     payload = json.loads(raw)
-    media = payload.get("mediaInfo") if isinstance(payload, dict) and payload.get("success") is True else None
-    if not isinstance(media, dict) or media.get("platform") != "YouTube":
-        raise DownloadError("공개된 유튜브 영상인지 확인해 주세요. 실시간 방송은 지원하지 않습니다.")
-    link = _media_option(media, quality)
+    data = payload.get("data") if isinstance(payload, dict) and payload.get("success") is True else None
+    if not isinstance(data, dict):
+        raise DownloadError("유튜브 영상 정보를 확인하지 못했습니다.", 502)
+    return data
+
+
+async def _wait_for_file(client, job):
+    job_id = job.get("downloadId")
+    if not isinstance(job_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", job_id):
+        raise DownloadError("유튜브 다운로드를 시작하지 못했습니다.", 502)
+    endpoint = DOWNLOAD_API + "/" + job_id
+    try:
+        # One start request only. Wait for the provider to finish merging both streams.
+        for attempt in range(32):
+            await asyncio.sleep(min(2 + attempt, 5))
+            info = await _job_data(client, "GET", endpoint)
+            if info.get("status") == "completed" and info.get("fileAvailable") is True:
+                link = info.get("downloadUrl")
+                prefix = PROVIDER + "/api/download/" + job_id + "/file?token="
+                if (info.get("id") != job_id or not isinstance(link, str) or not link.startswith(prefix)
+                        or not re.fullmatch(r"[^\s\\#&]{1,8192}", link[len(prefix):])):
+                    raise DownloadError("유튜브 파일 주소를 확인하지 못했습니다.", 502)
+                if int(info.get("sizeBytes") or 0) > MAX_BYTES:
+                    raise DownloadError("96MB 이하 영상만 지원합니다. 화질을 낮춰 주세요.", 413)
+                return link
+            if info.get("status") in ("failed", "expired", "cancelled", "completed"):
+                raise DownloadError("유튜브에서 영상을 준비하지 못했습니다. 공개 여부와 화질을 확인해 주세요.")
+        raise DownloadError("영상 준비 시간이 초과됐습니다. 잠시 후 다시 시도해 주세요.", 504)
+    except asyncio.CancelledError:
+        # The browser closed or the request deadline was exceeded. Never log the job token.
+        token = job.get("downloadToken")
+        if isinstance(token, str) and token:
+            try:
+                async with asyncio.timeout(3):
+                    await client.post(endpoint, json={"downloadToken": token})
+            except (httpx.HTTPError, TimeoutError):
+                pass
+        raise
+
+
+async def _public_youtube(client, url, quality, path):
+    job = await _job_data(client, "POST", DOWNLOAD_API + "?wait=false", json={
+        "url": url, "format": "video", "quality": quality, "outputFormat": "mp4", "convert": False,
+    })
+    link = await _wait_for_file(client, job)
     async with client.stream("GET", link) as video:
         if video.status_code != 200 or video.headers.get("content-type", "").split(";")[0] != "video/mp4":
             raise DownloadError("유튜브 MP4 파일을 가져올 수 없습니다. 잠시 후 다시 시도해 주세요.")
@@ -187,7 +214,7 @@ async def _public_youtube(client, url, quality, path):
                 output.write(part)
         if expected and path.stat().st_size != expected:
             raise DownloadError("파일 전송이 중단됐습니다. 다시 시도해 주세요.", 502)
-    return path, _filename(url, json.dumps(media.get("title")))
+    return path, _filename(url, json.dumps(job.get("title")))
 
 
 async def _resolution(path):
@@ -217,10 +244,11 @@ async def _resolution(path):
 
 
 async def prepare(url, quality, directory):
-    if USE_ALLDL and YOUTUBE.fullmatch(url):
+    if USE_WEBDOWNLOADER and YOUTUBE.fullmatch(url):
         try:
             async with asyncio.timeout(150), httpx.AsyncClient(
-                timeout=40, follow_redirects=False, trust_env=False, headers={"Accept-Encoding": "identity"}
+                timeout=50, follow_redirects=False, trust_env=False,
+                headers={"Accept-Encoding": "identity", "User-Agent": "Refclip/2.0"}
             ) as client:
                 return await _public_youtube(client, url, quality, directory / "clip.mp4")
         except (ValueError, httpx.HTTPError, TimeoutError):
@@ -296,13 +324,23 @@ class Download:
                 with tempfile.TemporaryDirectory(prefix="refclip-") as temp:
                     path, name = await _prepare_or_disconnect(request, url, quality, Path(temp))
                     resolution = await _resolution(path)
+                    if YOUTUBE.fullmatch(url) and quality == "1080p":
+                        short_edge = min(map(int, resolution.split("x")))
+                        if short_edge != 1080:
+                            raise DownloadError(
+                                f"1080p를 요청했지만 받은 영상은 {short_edge}p라 저장하지 않았습니다.",
+                                code="quality_unavailable",
+                            )
                     response = FileResponse(path, filename=name, media_type="video/mp4",
                                             headers={**HEADERS, "X-Video-Resolution": resolution})
                     sending = True
                     await asyncio.wait_for(response(scope, receive, send), timeout=180)
                     return
         except DownloadError as exc:
-            response = JSONResponse({"error": str(exc)}, status_code=exc.status, headers=HEADERS)
+            error = {"error": str(exc)}
+            if exc.code:
+                error["code"] = exc.code
+            response = JSONResponse(error, status_code=exc.status, headers=HEADERS)
         except Exception:
             if sending:
                 raise
