@@ -8,7 +8,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --disable-pip-version-check -r requirements.txt \
     && node --version && python -I -m yt_dlp --version && ffmpeg -version
-COPY app.py ./
+COPY app.py reel.py ./
 ENV PYTHONDONTWRITEBYTECODE=1 PORT=10000 REFCLIP_YOUTUBE_PROVIDER=webdownloader
 USER 65534:65534
 EXPOSE 10000

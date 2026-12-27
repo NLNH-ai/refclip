@@ -40,10 +40,11 @@ worker = asyncio.Lock()
 
 
 class DownloadError(Exception):
-    def __init__(self, message, status=422, code=None):
+    def __init__(self, message, status=422, code=None, available=None):
         super().__init__(message)
         self.status = status
         self.code = code
+        self.available = available
 
 
 async def _read_input(request):
@@ -99,8 +100,9 @@ def _reel_format(quality):
 
 def _command(url, quality):
     reel = REEL.fullmatch(url)
+    worker = [str(Path(__file__).resolve().with_name("reel.py"))] if reel else ["-m", "yt_dlp"]
     return [
-        sys.executable, "-I", "-m", "yt_dlp", "--ignore-config", "--no-plugin-dirs",
+        sys.executable, "-I", *worker, "--ignore-config", "--no-plugin-dirs",
         "--no-cache-dir", "--no-remote-components", "--no-js-runtimes", "--js-runtimes", "node",
         "--use-extractors", "instagram" if reel else "youtube",
         "--no-playlist", "--playlist-end", "1", "--no-simulate", "--no-progress",
@@ -143,6 +145,13 @@ def _failure(url, quality, diagnostic):
     if "max-filesize" in reason or "larger than" in reason or "file too large" in reason:
         return DownloadError("96MB 이하 영상만 지원합니다. 화질을 낮춰 주세요.", 413)
     if quality == "1080p" and REEL.fullmatch(url) and "requested format is not available" in reason:
+        match = re.search(r"(?m)^refclip_size=([1-9]\d{0,4})x([1-9]\d{0,4})\r?$", reason)
+        if match:
+            w, h = map(int, match.groups())
+            return DownloadError(
+                f"이 릴스에서 확인된 최고 화질은 {min(w, h)}p({w}×{h})입니다. 1080p를 받지 못했습니다.",
+                code="quality_unavailable", available=f"{w}x{h}",
+            )
         return DownloadError("이 릴스는 1080p로 받을 수 없습니다.", code="quality_unavailable")
     if "format is not available" in reason or "no video formats" in reason:
         return DownloadError("저장할 수 있는 영상 형식이 없습니다. 다른 공개 영상으로 시도해 주세요.")
@@ -353,6 +362,8 @@ class Download:
             error = {"error": str(exc)}
             if exc.code:
                 error["code"] = exc.code
+            if exc.available:
+                error["availableResolution"] = exc.available
             response = JSONResponse(error, status_code=exc.status, headers=HEADERS)
         except Exception:
             if sending:
