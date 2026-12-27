@@ -3,6 +3,7 @@
 import asyncio
 import http.client
 import json
+import math
 import os
 import re
 import signal
@@ -12,6 +13,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+import httpx2 as httpx
 from starlette.applications import Starlette
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
@@ -29,6 +31,8 @@ REDIRECT = re.compile(
 )
 QUALITIES = {"best": "res", "1080p": "res:1080", "720p": "res:720"}
 MAX_BYTES = 96 * 1024 * 1024
+USE_ALLDL = os.getenv("REFCLIP_YOUTUBE_PROVIDER") == "alldl"
+MEDIA_URL = re.compile(r"https://fs[0-9]{1,3}\.flashydl\.space/[^\s\\#]+")
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 starts = deque()
 worker = asyncio.Lock()
@@ -136,7 +140,91 @@ def _failure(url, diagnostic):
     return DownloadError("원본 접근이 제한되었거나 영상이 15분 또는 96MB를 초과합니다.")
 
 
+def _media_option(media, quality):
+    # Do not let upstream metadata turn this service into an arbitrary URL fetcher.
+    options = []
+    for item in media.get("qualities") or []:
+        if not isinstance(item, dict):
+            continue
+        label = re.fullmatch(r"([1-9]\d{2,3})p", str(item.get("quality")))
+        if label and MEDIA_URL.fullmatch(str(item.get("url"))):
+            options.append((int(label.group(1)), item["url"]))
+    if options:
+        if quality == "best":
+            return max(options)[1]
+        return min(options, key=lambda opt: (abs(opt[0] - int(quality[:-1])), opt[0]))[1]
+    link = media.get("videoUrl")
+    if not isinstance(link, str) or len(link) > 8192 or not MEDIA_URL.fullmatch(link):
+        raise DownloadError("이 유튜브 영상에 사용 가능한 공개 MP4가 없습니다.")
+    return link
+
+
+async def _public_youtube(client, url, quality, path):
+    # Only the canonical public video URL is shared. No credentials, client headers or cookies.
+    async with client.stream("GET", "https://freeapi.pro/api/alldl", params={"url": url}) as metadata:
+        if metadata.status_code == 429:
+            raise DownloadError("유튜브 요청이 많습니다. 잠시 후 다시 시도해 주세요.", 429)
+        if metadata.status_code != 200 or "application/json" not in metadata.headers.get("content-type", ""):
+            raise DownloadError("유튜브 처리 서비스가 응답하지 않습니다. 잠시 후 다시 시도해 주세요.", 502)
+        raw = bytearray()
+        async for part in metadata.aiter_bytes():
+            if len(raw) + len(part) > 262144:
+                raise DownloadError("유튜브 영상 정보를 읽지 못했습니다.", 502)
+            raw.extend(part)
+    payload = json.loads(raw)
+    media = payload.get("mediaInfo") if isinstance(payload, dict) and payload.get("success") is True else None
+    if not isinstance(media, dict) or media.get("platform") != "YouTube":
+        raise DownloadError("공개된 유튜브 영상인지 확인해 주세요. 실시간 방송은 지원하지 않습니다.")
+    link = _media_option(media, quality)
+    async with client.stream("GET", link) as video:
+        if video.status_code != 200 or video.headers.get("content-type", "").split(";")[0] != "video/mp4":
+            raise DownloadError("유튜브 MP4 파일을 가져올 수 없습니다. 잠시 후 다시 시도해 주세요.")
+        expected = int(video.headers.get("content-length", "0"))
+        with path.open("xb") as output:
+            async for part in video.aiter_bytes(chunk_size=65536):
+                if max(expected, output.tell() + len(part)) > MAX_BYTES:
+                    raise DownloadError("96MB 이하 영상만 지원합니다. 화질을 낮춰 주세요.", 413)
+                output.write(part)
+        if expected and path.stat().st_size != expected:
+            raise DownloadError("파일 전송이 중단됐습니다. 다시 시도해 주세요.", 502)
+    return path, _filename(url, json.dumps(media.get("title")))
+
+
+async def _resolution(path):
+    # Do not trust a remote label or filename as evidence of format or duration.
+    proc = await asyncio.create_subprocess_exec(
+        "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-f", "mov", "-select_streams", "v:0",
+        "-show_entries", "stream=width,height:format=duration", "-of", "json", str(path),
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=12)
+        probe = json.loads(stdout)
+        stream = probe["streams"][0]
+        duration = float(probe["format"]["duration"])
+        width, height = int(stream["width"]), int(stream["height"])
+        if proc.returncode or not math.isfinite(duration) or duration <= 0 or min(width, height) <= 0:
+            raise ValueError()
+        if duration > 900:
+            raise DownloadError("15분 이내의 영상만 지원합니다.", 413)
+        return f"{width}x{height}"
+    except (ValueError, KeyError, TypeError, IndexError, TimeoutError):
+        raise DownloadError("재생 가능한 MP4 영상을 확인하지 못했습니다.")
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+
+
 async def prepare(url, quality, directory):
+    if USE_ALLDL and YOUTUBE.fullmatch(url):
+        try:
+            async with asyncio.timeout(150), httpx.AsyncClient(
+                timeout=40, follow_redirects=False, trust_env=False, headers={"Accept-Encoding": "identity"}
+            ) as client:
+                return await _public_youtube(client, url, quality, directory / "clip.mp4")
+        except (ValueError, httpx.HTTPError, TimeoutError):
+            raise DownloadError("유튜브 파일을 받지 못했습니다. 잠시 후 다시 시도해 주세요.", 502)
     share = SHARE.fullmatch(url)
     if share:
         url = await asyncio.to_thread(_resolve_share, share.group(1))
@@ -207,7 +295,9 @@ class Download:
             async with worker:
                 with tempfile.TemporaryDirectory(prefix="refclip-") as temp:
                     path, name = await _prepare_or_disconnect(request, url, quality, Path(temp))
-                    response = FileResponse(path, filename=name, media_type="video/mp4", headers=HEADERS)
+                    resolution = await _resolution(path)
+                    response = FileResponse(path, filename=name, media_type="video/mp4",
+                                            headers={**HEADERS, "X-Video-Resolution": resolution})
                     sending = True
                     await asyncio.wait_for(response(scope, receive, send), timeout=180)
                     return
@@ -230,4 +320,4 @@ app = Starlette(routes=[
     Route("/api/download", Download(), methods=["POST"]),
 ])
 app.add_middleware(CORSMiddleware, allow_origins=[ORIGIN], allow_methods=["POST"],
-                   allow_headers=["Content-Type"], expose_headers=["Content-Disposition"])
+                   allow_headers=["Content-Type"], expose_headers=["Content-Disposition", "X-Video-Resolution"])
