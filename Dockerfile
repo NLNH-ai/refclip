@@ -1,7 +1,7 @@
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS js
 FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
 
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini \
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini libatomic1 libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=js /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
