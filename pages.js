@@ -116,8 +116,7 @@ function enqueue(url, quality) {
   progress.setAttribute('aria-label', '파일 준비 및 다운로드 진행률');
   progress.hidden = true;
   const actions = element(row, 'div', '', 'row-actions');
-  const job = {key, url, id, quality, row, title, status, progress, actions, pending: true,
-    require1080: youtube && quality === '1080p'};
+  const job = {key, url, id, quality, row, title, status, progress, actions, pending: true};
   jobs.set(key, job);
   document.querySelector('#queue').hidden = false;
   element(actions, 'button', '취소').onclick = () => remove(job);
@@ -207,8 +206,8 @@ async function requestVideo(job) {
   });
   if (!response.ok) {
     const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
-    if (job.require1080 && response.status === 422 && data?.code === 'quality_unavailable') {
-      throw new QualityUnavailable('이 영상은 1080p로 받을 수 없습니다. 다른 화질을 선택해 주세요.');
+    if (job.quality === '1080p' && response.status === 422 && data?.code === 'quality_unavailable') {
+      throw new QualityUnavailable('이 영상은 1080p로 받을 수 없습니다. 720p로 다시 시도해 보세요.');
     }
     const message = data?.error;
     if (typeof message === 'string' && message.length && message.length <= 150) throw new DownloadError(message);
@@ -221,7 +220,7 @@ async function requestVideo(job) {
     throw new DownloadError('영상 파일을 받지 못했습니다. 공개 상태와 링크를 확인해 주세요.');
   }
   const resolution = videoResolution(response);
-  if (job.require1080 && resolution?.shortSide !== 1080) {
+  if (job.quality === '1080p' && resolution?.shortSide !== 1080) {
     await response.body.cancel();
     throw new QualityUnavailable(resolution ?
       '요청한 1080p와 파일의 해상도(' + resolution.shortSide + 'p)가 달라 저장하지 않았습니다.' :
