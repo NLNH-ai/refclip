@@ -11,7 +11,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="refclip-api" content="https://refclip-nlnh-web.onrender.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://refclip-nlnh-web.onrender.com; object-src 'none'; form-action 'none'; base-uri 'none'">
-  <script src="./pages.js?v=2" defer></script>
+  <script src="./pages.js?v=3" defer></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -74,7 +74,7 @@
             <button class="primary submit" id="submit-btn" type="submit"><svg class="icon"><use href="#download"/></svg><span>다운로드</span></button>
           </div>
         </form>
-        <button type="button" class="privacy-note" data-dialog="privacy"><svg class="icon"><use href="#shield"/></svg>공개 유튜브 링크는 FreeAPI로 전송됩니다</button>
+        <button type="button" class="privacy-note" data-dialog="privacy"><svg class="icon"><use href="#shield"/></svg>유튜브 링크와 화질은 WebDownloader로 전송됩니다</button>
         <noscript>Refclip을 사용하려면 브라우저에서 JavaScript를 허용해 주세요.</noscript>
       </section>
       <section class="queue narrow" id="queue" aria-label="다운로드 현황" hidden>
@@ -115,9 +115,9 @@
       <section id="faq" class="narrow faq">
         <h2>자주 묻는 질문</h2>
         <details><summary>어떤 링크를 저장할 수 있나요?</summary><p>직접 만들었거나 다운로드 허가를 받은 공개 유튜브 영상·쇼츠와 인스타그램 릴스만 개인용으로 저장하세요. 영상당 최대 15분, 96MB까지 지원합니다. 실시간 방송과 로그인이 필요한 영상은 받을 수 없습니다.</p></details>
-        <details><summary>영상 링크는 어디로 보내나요?</summary><p>브라우저가 공유 추적 정보와 재생목록을 뺀 링크를 Refclip 서버로 보냅니다. 서버는 공개 유튜브 영상과 쇼츠의 주소만 FreeAPI에 보냅니다. 릴스는 인스타그램에 직접 요청합니다. 계정 비밀번호나 로그인 쿠키는 사용하지 않습니다.</p></details>
+        <details><summary>영상 링크는 어디로 보내나요?</summary><p>브라우저가 공유 추적 정보와 재생목록을 뺀 링크를 Refclip 서버로 보냅니다. 서버는 유튜브 영상과 쇼츠의 공개 주소와 선택한 화질을 WebDownloader에 전달합니다. 릴스는 인스타그램에 직접 요청합니다. 계정 비밀번호나 로그인 쿠키는 사용하지 않습니다.</p></details>
         <details><summary>다운로드한 파일은 어디에 있나요?</summary><p>브라우저의 다운로드 목록이나 기기의 다운로드 폴더를 확인하세요. 여러 파일을 한꺼번에 저장할 때 브라우저가 허용 여부를 물어볼 수 있습니다. 자동으로 저장되지 않으면 다운로드 현황에서 ‘다시 저장’을 누르세요.</p></details>
-        <details><summary>선택한 화질과 다른 해상도로 저장되는 이유는 무엇인가요?</summary><p>선택한 화질을 우선하지만 영상마다 제공되는 MP4 형식이 다릅니다. 예를 들어 유튜브에서 1080p를 선택해도 360p로 저장될 수 있습니다. 파일의 해상도를 확인할 수 있으면 다운로드 현황에 표시합니다. 세로 영상은 짧은 쪽을 기준으로 화질을 표시합니다.</p></details>
+        <details><summary>선택한 화질과 다른 해상도로 저장되는 이유는 무엇인가요?</summary><p>유튜브 영상과 쇼츠에서 1080p를 선택하면 파일의 짧은 쪽이 1080픽셀일 때만 저장합니다. 1080p를 제공하지 않으면 ‘720p로 받기’를 직접 선택할 수 있습니다. 720p나 최고 화질을 선택했거나 릴스를 받을 때는 원본에 따라 낮은 화질로 저장될 수 있습니다. 실제 해상도는 다운로드 현황에서 확인하세요.</p></details>
         <details><summary>다운로드가 되지 않으면 어떻게 하나요?</summary><p>오랜만에 접속하면 서버가 시작되는 데 약 1분이 걸릴 수 있습니다. 실패한 경우 영상이 공개 상태인지 확인하고 더 낮은 화질로 시도하세요. 플랫폼이 서버 요청을 제한하면 공개 영상도 저장되지 않을 수 있습니다.</p></details>
         <details><summary>브라우저를 닫아도 다운로드가 계속되나요?</summary><p>파일을 준비하는 동안에는 이 탭을 열어 두세요. 브라우저의 다운로드 목록에 파일이 나타나면 탭을 닫아도 됩니다.</p></details>
       </section>
@@ -145,9 +145,9 @@
     <h2 id="privacy-title">개인정보 처리 안내</h2>
     <h3>어떤 정보가 전송되나요?</h3>
     <p>다운로드를 누르면 브라우저가 공유 추적 정보와 재생목록을 제거한 영상 주소와 선택한 화질을 Render에 호스팅된 Refclip 서버로 보냅니다.</p>
-    <p>유튜브 영상과 쇼츠는 서버가 공개 영상 주소만 <a href="https://freeapi.pro/alldl" target="_blank" rel="noopener noreferrer">FreeAPI</a>에 보내 파일을 찾습니다. 인스타그램 릴스는 서버가 인스타그램에 직접 요청합니다. 직접 만들었거나 다운로드 허가를 받은 공개 영상 링크만 입력하세요.</p>
+    <p>유튜브 영상과 쇼츠는 서버가 공개 주소와 화질을 <a href="https://save.brianrianrehan.com/docs" target="_blank" rel="noopener noreferrer">WebDownloader</a>에 전달해 MP4를 준비합니다. 릴스는 서버가 인스타그램에 직접 요청합니다. 직접 만들었거나 다운로드 허가를 받은 공개 영상 링크만 입력하세요.</p>
     <h3>저장 기록은 어디에 남나요?</h3>
-    <p>Refclip 서버는 전송이 끝나면 임시 파일을 삭제합니다. 호스팅 업체는 접속 IP 등 요청 기록을 처리할 수 있습니다. 이 탭을 닫거나 새로고침하면 작업 목록은 지워지고 기기에 저장한 파일은 남습니다.</p>
+    <p>Refclip 서버는 전송이 끝나면 임시 파일을 삭제합니다. WebDownloader는 자체 보관 기간이 지나면 임시 파일을 삭제합니다. 호스팅 업체는 접속 IP 등 요청 기록을 처리할 수 있습니다. 이 탭을 닫거나 새로고침하면 작업 목록은 지워지고 기기에 저장한 파일은 남습니다.</p>
     <h3>계정과 클립보드</h3>
     <p>계정이나 브라우저 쿠키를 가져오지 않습니다. ‘붙여넣기’를 누른 경우에만 클립보드의 텍스트를 읽습니다.</p>
     <button class="primary done">확인</button>

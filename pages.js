@@ -79,7 +79,6 @@ form.onsubmit = event => {
   for (const url of links) enqueue(url, quality);
   input.value = '';
   updateInput();
-  document.querySelector('#queue').hidden = false;
   document.querySelector('#queue').scrollIntoView({block: 'nearest', behavior: 'smooth'});
   runQueue();
 };
@@ -117,8 +116,10 @@ function enqueue(url, quality) {
   progress.setAttribute('aria-label', '파일 준비 및 다운로드 진행률');
   progress.hidden = true;
   const actions = element(row, 'div', '', 'row-actions');
-  const job = {key, url, id, quality, row, title, status, progress, actions, pending: true};
+  const job = {key, url, id, quality, row, title, status, progress, actions, pending: true,
+    require1080: youtube && quality === '1080p'};
   jobs.set(key, job);
+  document.querySelector('#queue').hidden = false;
   element(actions, 'button', '취소').onclick = () => remove(job);
 }
 
@@ -140,12 +141,19 @@ document.querySelector('#clear-list').onclick = () => {
   for (const job of jobs.values()) if (!job.pending && !job.controller) remove(job);
 };
 
-function retryButton(job) {
+function retryButton(job, offer720 = false) {
   job.actions.replaceChildren();
   element(job.actions, 'button', '재시도').onclick = () => {
     enqueue(job.url, job.quality);
     runQueue();
   };
+  if (offer720) {
+    element(job.actions, 'button', '720p로 받기').onclick = () => {
+      remove(job);
+      enqueue(job.url, '720p');
+      runQueue();
+    };
+  }
 }
 
 async function runQueue() {
@@ -173,7 +181,7 @@ async function runQueue() {
         job.status.className = 'failed';
         job.status.textContent = job.controller.signal.aborted ? '처리 시간이 초과됐습니다. 다시 시도해 주세요.' :
           err instanceof DownloadError ? err.message : '영상 처리 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.';
-        retryButton(job);
+        retryButton(job, err instanceof QualityUnavailable);
       } finally {
         clearTimeout(warmup);
         clearTimeout(timer);
@@ -187,6 +195,8 @@ async function runQueue() {
 }
 
 class DownloadError extends Error {}
+class QualityUnavailable extends DownloadError {}
+
 async function requestVideo(job) {
   const server = document.querySelector('meta[name="refclip-api"]').content;
   const response = await fetch(server + '/api/download', {
@@ -196,23 +206,34 @@ async function requestVideo(job) {
     redirect: 'error', referrerPolicy: 'no-referrer'
   });
   if (!response.ok) {
-    const message = response.headers.get('content-type')?.includes('application/json') ?
-      (await response.json()).error : '';
+    const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
+    if (job.require1080 && response.status === 422 && data?.code === 'quality_unavailable') {
+      throw new QualityUnavailable('이 영상은 1080p로 받을 수 없습니다. 다른 화질을 선택해 주세요.');
+    }
+    const message = data?.error;
     if (typeof message === 'string' && message.length && message.length <= 150) throw new DownloadError(message);
     if (response.status === 429) throw new DownloadError('요청이 많습니다. 잠시 후 다시 시도해 주세요.');
     throw new DownloadError('영상을 준비하지 못했습니다. 링크와 공개 상태를 확인해 주세요.');
   }
+  const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (type !== 'video/mp4' || !response.body) {
+    await response.body?.cancel();
+    throw new DownloadError('영상 파일을 받지 못했습니다. 공개 상태와 링크를 확인해 주세요.');
+  }
+  const resolution = videoResolution(response);
+  if (job.require1080 && resolution?.shortSide !== 1080) {
+    await response.body.cancel();
+    throw new QualityUnavailable(resolution ?
+      '요청한 1080p와 파일의 해상도(' + resolution.shortSide + 'p)가 달라 저장하지 않았습니다.' :
+      '1080p인지 확인할 수 없어 저장하지 않았습니다.');
+  }
   const disposition = response.headers.get('content-disposition') || '';
   const encoded = /filename\*=utf-8''([^;]+)/i.exec(disposition);
   const name = encoded ? decodeURIComponent(encoded[1]) : /filename="([^"]+)"/i.exec(disposition)?.[1];
-  return {response, title: name?.replace(/\.mp4$/i, '')};
+  return {response, title: name?.replace(/\.mp4$/i, ''), resolution};
 }
 
 async function readMp4(response, job) {
-  const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-  if (type !== 'video/mp4' || !response.body) {
-    throw new DownloadError('영상 파일을 받지 못했습니다. 공개 상태와 링크를 확인해 주세요.');
-  }
   const total = Number(response.headers.get('content-length'));
   const reader = response.body.getReader();
   const parts = [];
@@ -238,11 +259,12 @@ async function readMp4(response, job) {
   return blob;
 }
 
-function resolutionLabel(response) {
+function videoResolution(response) {
   const match = /^([1-9]\d{0,4})x([1-9]\d{0,4})$/i.exec(response.headers.get('X-Video-Resolution') || '');
-  if (!match) return 'MP4';
+  if (!match) return null;
   const [, width, height] = match;
-  return Math.min(Number(width), Number(height)) + 'p · ' + width + '×' + height;
+  const shortSide = Math.min(Number(width), Number(height));
+  return {shortSide, label: shortSide + 'p · ' + width + '×' + height};
 }
 
 function save(job, video, blob) {
@@ -255,7 +277,7 @@ function save(job, video, blob) {
   link.download = (title || 'Refclip [' + job.id + ']') + '.mp4';
   link.click();
   job.status.className = 'ready';
-  job.status.textContent = resolutionLabel(video.response) + ' · ' + sizeLabel(blob.size) + ' · 브라우저 다운로드 목록을 확인하세요.';
+  job.status.textContent = (video.resolution?.label || 'MP4') + ' · ' + sizeLabel(blob.size) + ' · 브라우저 다운로드 목록을 확인하세요.';
   job.expiry = setTimeout(() => { release(job); retryButton(job); }, 120000);
 }
 
