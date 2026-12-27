@@ -261,6 +261,10 @@ progress {display: block; height: 6px; margin-top: 9px; accent-color: var(--blue
 .service svg {width: 23px; height: 22px}
 .row-info p {overflow-wrap: anywhere}
 .row-info .ready {color: #096850}
+.row-info .choice {color: var(--text)}
+.clip .row-actions {flex-wrap: wrap}
+.row-actions .available {color: #fff; background: var(--blue)}
+.row-actions .available:hover {color: #fff; background: #164aca}
 .row-info progress {display: block; margin-top: 9px; width: 100%; height: 5px; accent-color: var(--blue)}
 .row-actions a {font-size: 14px; font-weight: 620; color: var(--blue); padding: 11px 14px; background: var(--soft); border-radius: 9px}
 .row-actions a:hover {background: #e1ecff}
@@ -269,7 +273,8 @@ progress {display: block; height: 6px; margin-top: 9px; accent-color: var(--blue
 @media (max-width: 760px) {
   .queue h2 {font-size: 20px}
   .clip {grid-template-columns: 43px minmax(0,1fr); gap: 10px 12px}
-  .clip .row-actions {grid-column: 2; justify-content: flex-start}
+  .clip .row-actions {grid-column: 1 / -1; justify-content: flex-start}
+  .clip .row-actions button {padding: 0 10px; font-size: 13px}
   .row-actions a {font-size: 13px}
   .privacy-note {font-size: 13px; gap: 5px}
 }
