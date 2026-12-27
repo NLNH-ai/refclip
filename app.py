@@ -111,6 +111,31 @@ def _filename(url, stdout):
     return f"{clean} [{'IG ' if reel else ''}{video_id}].mp4"
 
 
+def _failure(url, diagnostic):
+    # Only return fixed messages. Diagnostics can include account or signed URL details.
+    reason = (diagnostic or b"").decode("utf-8", errors="replace").lower()
+    platform = "유튜브" if YOUTUBE.fullmatch(url) else "인스타그램"
+    if "not a bot" in reason or "confirm you" in reason:
+        return DownloadError(f"{platform}에서 서버에 사용자 확인을 요청해 이 영상을 저장할 수 없습니다.")
+    if any(word in reason for word in ("sign in", "login", "log in", "private video")):
+        return DownloadError(f"{platform}에서 로그인을 요청했습니다. 로그인 없이 열리는 공개 링크를 사용해 주세요.")
+    if "429" in reason or "rate limit" in reason:
+        return DownloadError(f"{platform}에서 일시적으로 요청을 제한했습니다. 잠시 후 다시 시도해 주세요.")
+    if "403" in reason:
+        return DownloadError(f"{platform}에서 서버의 영상 접근을 허용하지 않았습니다.")
+    if "max-filesize" in reason or "larger than" in reason or "file too large" in reason:
+        return DownloadError("96MB 이하 영상만 지원합니다. 화질을 낮춰 주세요.", 413)
+    if "format is not available" in reason or "no video formats" in reason:
+        return DownloadError("저장할 수 있는 영상 형식이 없습니다. 다른 공개 영상으로 시도해 주세요.")
+    if "postprocessing" in reason or "ffmpeg" in reason:
+        return DownloadError("영상을 MP4로 변환하지 못했습니다. 다른 화질로 시도해 주세요.")
+    if "timed out" in reason or "network is unreachable" in reason:
+        return DownloadError(f"{platform} 연결이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.", 504)
+    if "not available" in reason or "unavailable" in reason or "removed" in reason:
+        return DownloadError("원본 영상을 열 수 없습니다. 주소와 공개 상태를 확인해 주세요.")
+    return DownloadError("원본 접근이 제한되었거나 영상이 15분 또는 96MB를 초과합니다.")
+
+
 async def prepare(url, quality, directory):
     share = SHARE.fullmatch(url)
     if share:
@@ -120,10 +145,10 @@ async def prepare(url, quality, directory):
     proc = await asyncio.create_subprocess_exec(
         *_command(url, quality), cwd=directory,
         stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL, start_new_session=os.name == "posix",
+        stderr=asyncio.subprocess.PIPE, start_new_session=os.name == "posix",
     )
     try:
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=150)
+        stdout, diagnostic = await asyncio.wait_for(proc.communicate(), timeout=150)
     except TimeoutError:
         raise DownloadError("처리 시간이 초과됐습니다. 더 짧은 영상으로 시도해 주세요.", 504)
     finally:
@@ -138,7 +163,7 @@ async def prepare(url, quality, directory):
             await proc.wait()
     path = directory / "clip.mp4"
     if proc.returncode or path.is_symlink() or not path.is_file():
-        raise DownloadError("원본 접근이 제한되었거나 영상이 15분 또는 96MB를 초과합니다.")
+        raise _failure(url, diagnostic)
     if path.stat().st_size > MAX_BYTES:
         raise DownloadError("96MB 이하 영상만 지원합니다. 화질을 낮춰 주세요.", 413)
     with path.open("rb") as file:
