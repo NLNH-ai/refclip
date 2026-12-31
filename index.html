@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
-  <title>유튜브·쇼츠·인스타 릴스 다운로드 | Refclip</title>
+  <title>유튜브·쇼츠·인스타 릴스 다운로드 | Refclip 레프클립</title>
   <meta name="description" content="Refclip(레프클립)에서 유튜브 영상, 쇼츠, 인스타그램 릴스 링크를 MP4로 저장하세요. 설치나 로그인 없이 여러 링크를 한 번에 넣고, 1080p 제공 여부와 실제 해상도를 확인할 수 있습니다.">
   <link rel="canonical" href="https://nlnh-ai.github.io/refclip/">
   <meta name="robots" content="index,follow,max-image-preview:large">
   <meta property="og:locale" content="ko_KR">
   <meta property="og:site_name" content="Refclip">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="유튜브·쇼츠·인스타 릴스 다운로드 | Refclip">
+  <meta property="og:title" content="유튜브·쇼츠·인스타 릴스 다운로드 | Refclip 레프클립">
   <meta property="og:description" content="Refclip(레프클립)에서 유튜브 영상, 쇼츠, 인스타그램 릴스 링크를 MP4로 저장하세요. 설치나 로그인 없이 여러 링크를 한 번에 넣고, 1080p 제공 여부와 실제 해상도를 확인할 수 있습니다.">
   <meta property="og:url" content="https://nlnh-ai.github.io/refclip/">
   <meta property="og:image" content="https://nlnh-ai.github.io/refclip/assets/preview.jpg">
@@ -22,11 +22,12 @@
   <script type="application/ld+json">{"@context":"https://schema.org","url":"https://nlnh-ai.github.io/refclip/","description":"Refclip(레프클립)에서 유튜브 영상, 쇼츠, 인스타그램 릴스 링크를 MP4로 저장하세요. 설치나 로그인 없이 여러 링크를 한 번에 넣고, 1080p 제공 여부와 실제 해상도를 확인할 수 있습니다.","inLanguage":"ko-KR","image":"https://nlnh-ai.github.io/refclip/assets/preview.jpg","@type":"WebApplication","name":"Refclip","alternateName":"레프클립","applicationCategory":"MultimediaApplication","operatingSystem":"Any","browserRequirements":"JavaScript","isAccessibleForFree":true}</script>
   <link rel="icon" href="./assets/favicon.svg">
   <link rel="preload" href="./assets/font.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="./styles.css?v=6">
+  <link rel="stylesheet" href="./styles.css?v=7">
   <meta name="referrer" content="no-referrer">
   <meta name="refclip-api" content="https://refclip-nlnh-web.onrender.com">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://refclip-nlnh-web.onrender.com; object-src 'none'; form-action 'none'; base-uri 'none'">
-  <script src="./pages.js?v=6" defer></script>
+  <script src="./pages.js?v=7" defer></script>
+  <script src="./usage.js?v=1" defer></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -130,6 +131,7 @@
       </section>
       <section class="guide-links narrow" aria-labelledby="guide-heading">
         <h2 id="guide-heading">다운로드 가이드</h2>
+        <p>Refclip(레프클립)에서 공개 영상 링크를 MP4로 저장하세요. 아래 가이드에서 파일을 업로드하지 않고도 실제 해상도를 확인할 수 있습니다.</p>
         <div>
           <a href="./youtube/"><svg aria-hidden="true"><use href="#youtube"/></svg>유튜브 영상과 쇼츠를 MP4로 저장하기</a>
           <a href="./instagram/"><svg aria-hidden="true"><use href="#instagram"/></svg>인스타 릴스 다운로드와 1080p 화질 확인</a>
@@ -169,7 +171,12 @@
     <h3>어떤 정보가 전송되나요?</h3>
     <p>다운로드를 누르면 브라우저가 공유 추적 정보와 재생목록을 제거한 영상 주소와 선택한 화질을 Render에 호스팅된 Refclip 서버로 보냅니다.</p>
     <p>유튜브 영상과 쇼츠는 서버가 공개 주소와 화질을 <a href="https://save.brianrianrehan.com/docs" target="_blank" rel="noopener noreferrer">WebDownloader</a>에 전달해 MP4를 준비합니다. 릴스는 서버가 인스타그램에 직접 요청합니다. 직접 만들었거나 다운로드 허가를 받은 공개 영상 링크만 입력하세요.</p>
-    <h3>저장 기록은 어디에 남나요?</h3>
+    <details class="usage-info">
+  <summary>익명 이용 통계 설정</summary>
+  <p>한국 시간 기준 마지막 방문일만 이 브라우저에 저장합니다. 방문 유형, 페이지 종류, 유입 경로 분류, 다운로드 플랫폼·화질·처리 결과를 Render 서버에서 집계합니다. 통계에 영상 주소, 파일명, 검색어, 개인 식별자를 보내지 않습니다. 호스팅 업체는 IP 등 접속 기록을 처리할 수 있습니다.</p>
+  <label><input id="usage-switch" type="checkbox"> 이 브라우저에서 익명 통계 허용</label>
+  <p>체크를 해제하면 방문일을 지우고 이후 전송을 멈춥니다. 브라우저 추적 거부 설정을 우선합니다.</p>
+</details><h3>저장 기록은 어디에 남나요?</h3>
     <p>Refclip 서버는 전송이 끝나면 임시 파일을 삭제합니다. WebDownloader는 자체 보관 기간이 지나면 임시 파일을 삭제합니다. 호스팅 업체는 접속 IP 등 요청 기록을 처리할 수 있습니다. 이 탭을 닫거나 새로고침하면 작업 목록은 지워지고 기기에 저장한 파일은 남습니다.</p>
     <h3>계정과 클립보드</h3>
     <p>계정이나 브라우저 쿠키를 가져오지 않습니다. ‘붙여넣기’를 누른 경우에만 클립보드의 텍스트를 읽습니다.</p>

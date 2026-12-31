@@ -158,6 +158,12 @@ function retryButton(job, error) {
   }
 }
 
+function countDownload(job, outcome) {
+  const platform = job.url.startsWith('https://www.youtube.com/') ? 'youtube' : 'instagram';
+  const detail = [platform, outcome, job.enlargeFrom ? 'resize' : job.quality].join('|');
+  window.dispatchEvent(new CustomEvent('refclip:download', {detail}));
+}
+
 async function runQueue() {
   if (running) return;
   running = true;
@@ -172,6 +178,8 @@ async function runQueue() {
         job.status.textContent = '서버에서 영상을 준비하고 있습니다. 첫 요청은 1분 이상 걸릴 수 있어요.';
       }, 7000);
       const timer = setTimeout(() => job.controller.abort(), 390000);
+      let outcome = 'cancel';
+      countDownload(job, 'start');
       try {
         const video = await requestVideo(job);
         clearTimeout(warmup);
@@ -181,13 +189,16 @@ async function runQueue() {
         }
         if (!job.row.isConnected) continue;
         save(job, video, blob);
+        outcome = 'success';
       } catch (err) {
         if (!job.row.isConnected) continue;
+        outcome = err instanceof QualityUnavailable ? 'quality' : 'failure';
         job.status.className = err instanceof QualityUnavailable && err.available ? 'failed choice' : 'failed';
         job.status.textContent = job.controller.signal.aborted ? '처리 시간이 초과됐습니다. 다시 시도해 주세요.' :
           err instanceof DownloadError ? err.message : '영상 처리 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.';
         retryButton(job, err);
       } finally {
+        countDownload(job, outcome);
         clearTimeout(warmup);
         clearTimeout(timer);
         job.controller = null;

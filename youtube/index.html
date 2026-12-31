@@ -18,10 +18,13 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Refclip 유튜브·쇼츠·인스타 릴스 다운로드">
   <meta name="twitter:card" content="summary_large_image">
-  <script type="application/ld+json">{"@context":"https://schema.org","url":"https://nlnh-ai.github.io/refclip/youtube/","description":"유튜브 공유 링크로 영상과 쇼츠를 저장하는 방법을 안내합니다. 1080p 파일의 실제 해상도를 확인하고 여러 영상 중 일부만 저장됐을 때 해결하는 법도 알아보세요.","inLanguage":"ko-KR","image":"https://nlnh-ai.github.io/refclip/assets/preview.jpg","@type":"TechArticle","headline":"유튜브 영상과 쇼츠를 MP4로 저장하는 방법","articleSection":["쇼츠 링크도 그대로 붙여넣을 수 있나요?","여러 영상을 한 번에 저장하려면","1080p로 저장됐는지 확인하는 방법","파일이 보이지 않거나 다운로드가 멈췄다면"],"isPartOf":{"@type":"WebSite","name":"Refclip","url":"https://nlnh-ai.github.io/refclip/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","url":"https://nlnh-ai.github.io/refclip/youtube/","description":"유튜브 공유 링크로 영상과 쇼츠를 저장하는 방법을 안내합니다. 1080p 파일의 실제 해상도를 확인하고 여러 영상 중 일부만 저장됐을 때 해결하는 법도 알아보세요.","inLanguage":"ko-KR","image":"https://nlnh-ai.github.io/refclip/assets/preview.jpg","@type":"TechArticle","headline":"유튜브 영상과 쇼츠를 MP4로 저장하는 방법","articleSection":["쇼츠 링크도 그대로 붙여넣을 수 있나요?","여러 영상을 한 번에 저장하려면","1080p로 저장됐는지 확인하는 방법","파일이 보이지 않거나 다운로드가 멈췄다면","내 영상이 1080p인지 확인하기"],"isPartOf":{"@type":"WebSite","name":"Refclip","url":"https://nlnh-ai.github.io/refclip/"}}</script>
   <link rel="icon" href="../assets/favicon.svg">
   <link rel="preload" href="../assets/font.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="../styles.css?v=6">
+  <meta name="referrer" content="no-referrer">
+  <link rel="stylesheet" href="../styles.css?v=7">
+  <script src="../usage.js?v=1" defer></script>
+  <script src="../check.js?v=1" defer></script>
 </head>
 <body class="reading">
   <header>
@@ -45,6 +48,7 @@
           <li><a href="#step-2">여러 영상을 한 번에 저장하려면</a></li>
           <li><a href="#step-3">1080p로 저장됐는지 확인하는 방법</a></li>
           <li><a href="#step-4">파일이 보이지 않거나 다운로드가 멈췄다면</a></li>
+          <li><a href="#resolution">내 영상 해상도 확인</a></li>
         </ol>
       </aside>
       <article>
@@ -69,8 +73,20 @@
           <p>첫 요청은 1분 이상 걸릴 수 있습니다. 탭을 열어 두고 브라우저의 다운로드 목록을 확인하세요. 여러 파일 중 일부만 빠졌다면 ‘다운로드 현황’에서 해당 영상의 ‘다시 저장’을 누르세요.</p>
           <p>영상 한 편당 최대 15분, 96MB까지 지원합니다. 용량을 초과했다면 화질을 낮춰 보세요. 실시간 방송이나 로그인이 필요한 영상은 받을 수 없습니다.</p>
         </section>
+        <section id="resolution" class="resolution">
+          <h2>내 영상이 1080p인지 확인하기</h2>
+          <p>저장한 MP4 파일을 고르면 브라우저가 가로와 세로 픽셀 수를 읽습니다. 파일은 서버에 올라가지 않습니다. 해상도만으로 원본과 확대본을 구분할 수는 없습니다.</p>
+          <input type="file" accept="video/mp4,.mp4" aria-label="해상도를 확인할 MP4 선택">
+          <output role="status"></output>
+        </section>
         <a class="primary" href="../#urls">Refclip에서 링크 붙여넣기</a>
         <div class="related">다른 가이드 <a href="../instagram/">인스타그램 릴스를 저장하고 화질을 확인하는 방법 →</a></div>
+        <details class="usage-info">
+  <summary>익명 이용 통계 설정</summary>
+  <p>한국 시간 기준 마지막 방문일만 이 브라우저에 저장합니다. 방문 유형, 페이지 종류, 유입 경로 분류, 다운로드 플랫폼·화질·처리 결과를 Render 서버에서 집계합니다. 통계에 영상 주소, 파일명, 검색어, 개인 식별자를 보내지 않습니다. 호스팅 업체는 IP 등 접속 기록을 처리할 수 있습니다.</p>
+  <label><input id="usage-switch" type="checkbox"> 이 브라우저에서 익명 통계 허용</label>
+  <p>체크를 해제하면 방문일을 지우고 이후 전송을 멈춥니다. 브라우저 추적 거부 설정을 우선합니다.</p>
+</details>
       </article>
     </div>
   </main>
