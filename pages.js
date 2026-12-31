@@ -327,13 +327,17 @@ function save(job, video, blob) {
   link.href = job.file;
   link.download = (title || 'Refclip [' + job.id + ']') + (video.suffix || '') + '.mp4';
   link.click();
+  const help = element(job.actions, 'a', '휴대폰 저장 위치');
+  help.href = './mobile/';
+  help.target = '_blank';
+  help.rel = 'noopener noreferrer';
   job.status.className = 'ready';
   job.status.textContent = (video.resolution?.label || 'MP4') + ' · ' + sizeLabel(blob.size) + ' · 브라우저 다운로드 목록을 확인하세요.';
   job.expiry = setTimeout(() => { release(job); retryButton(job); }, 120000);
 }
 
 // Share only the public home page, even when the current tab has query parameters.
-const siteUrl = document.querySelector('link[rel="canonical"]').href;
+const siteUrl = document.querySelector('link[rel="canonical"]').href + '?utm_source=share';
 const shareStatus = document.getElementById('share-status');
 document.getElementById('share').onclose = () => { shareStatus.textContent = ''; };
 document.getElementById('copy-site').onclick = async () => {

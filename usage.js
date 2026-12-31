@@ -2,12 +2,14 @@
   'use strict';
   const root = 'https://nlnh-ai.github.io/refclip/';
   const canonical = document.querySelector('link[rel="canonical"]').href;
-  const page = new Map([[root, 'home'], [root+'youtube/', 'youtube'], [root+'instagram/', 'instagram']]).get(canonical);
+  const page = new Map([[root, 'home'], [root+'youtube/', 'youtube'], [root+'instagram/', 'instagram'],
+    [root+'mobile/', 'mobile']]).get(canonical);
   if (!page) return;
 
   const key = 'refclip:last-day';
   const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
-  const blocked = navigator.globalPrivacyControl || navigator.doNotTrack === '1';
+  const blocked = navigator.globalPrivacyControl || navigator.doNotTrack === '1' ||
+    /Google-InspectionTool|Googlebot|Yeti\/|bingbot|Daumoa|KakaoTalkScrap|PetalBot|HeadlessChrome/i.test(navigator.userAgent);
   const opt = document.querySelector('#usage-switch');
   let enabled = !blocked;
   try { enabled = enabled && localStorage.getItem('refclip:off') !== '1'; } catch { enabled = false; }
@@ -22,13 +24,16 @@
 
   function source() {
     const campaign = new URLSearchParams(location.search).get('utm_source');
-    if (['github', 'blog', 'x', 'community', 'share'].includes(campaign)) return campaign;
+    if (['github', 'blog', 'x', 'community'].includes(campaign)) return campaign;
+    if (/KAKAOTALK/i.test(navigator.userAgent) && (!document.referrer || campaign === 'share')) return 'kakao';
+    if (campaign === 'share') return campaign;
     if (!document.referrer) return 'direct';
     const host = new URL(document.referrer).hostname;
     if (host === location.hostname) return 'internal';
     for (const [name, domains] of Object.entries({
       ai: ['chatgpt.com', 'perplexity.ai', 'claude.ai', 'gemini.google.com', 'copilot.microsoft.com'],
-      google: ['google.com', 'google.co.kr'], naver: ['naver.com'], bing: ['bing.com'],
+      blog: ['blog.naver.com', 'tistory.com'], community: ['cafe.naver.com', 'cafe.daum.net'],
+      google: ['google.com', 'google.co.kr'], naver: ['naver.com'], daum: ['daum.net'], bing: ['bing.com'],
       github: ['github.com'], x: ['x.com', 't.co']
     })) {
       if (domains.some(domain => host === domain || host.endsWith('.' + domain))) return name;

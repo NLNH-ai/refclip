@@ -301,6 +301,12 @@ progress {display: block; height: 6px; margin-top: 9px; accent-color: var(--blue
 .usage-info input {width: 18px; height: 18px; accent-color: var(--blue)}
 .usage-info p,.guide-body .usage-info p {font-size: 14px; color: var(--muted); padding-bottom: 14px}
 .guide-links svg {width: 24px; height: 22px; flex: none}
+.guide-links a[href="./mobile/"] {grid-column: 1 / -1}
+.guide-body .device-path {padding: 14px 18px; border-radius: 12px; background: var(--soft); color: #164aca; font-weight: 650}
+.device-source {display: inline-block; font-size: 15px; margin-top: 14px; color: var(--blue)}
+.guide-share {display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; margin: -22px 0 26px; overflow-wrap: anywhere}
+.guide-share button {min-height: 44px; font-weight: 640; color: var(--blue)}
+.guide-share span {font-size: 14px; color: var(--muted)}
 #share p {margin-top: 12px}
 #share input {width: 100%; margin: 20px 0; color: var(--text); padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: #f6f9fd}
 #share div {display: flex; flex-wrap: wrap; gap: 18px}
