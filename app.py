@@ -17,7 +17,7 @@ import httpx2 as httpx
 from starlette.applications import Starlette
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
 
@@ -377,8 +377,46 @@ async def health(request):
     return JSONResponse({"ok": True}, headers=HEADERS)
 
 
+# Only fixed labels may reach the private log. Never log the request or its headers.
+VISITS = ({"home", "youtube", "instagram"}, {"new", "return", "repeat", "unknown"},
+          {"direct", "google", "naver", "bing", "ai", "github", "blog", "x", "community", "share", "other", "internal"})
+DOWNLOADS = ({"youtube", "instagram"}, {"start", "success", "failure", "quality", "cancel"},
+             {"1080p", "720p", "best", "resize"})
+event_times = deque()
+
+
+async def usage(request):
+    if request.headers.get("origin") != ORIGIN:
+        return Response(status_code=403)
+    if request.headers.get("content-type", "").split(";")[0].strip() != "text/plain":
+        return Response(status_code=415)
+    now = time.monotonic()
+    while event_times and now - event_times[0] >= 60:
+        event_times.popleft()
+    if len(event_times) >= 600:
+        return Response(status_code=429)
+    event_times.append(now)
+    data = bytearray()
+    try:
+        async with asyncio.timeout(5):
+            async for part in request.stream():
+                if len(data) + len(part) > 80:
+                    return Response(status_code=413)
+                data.extend(part)
+        fields = data.decode("ascii").split("|")
+    except (UnicodeError, TimeoutError):
+        return Response(status_code=400)
+    schema = {"view": VISITS, "download": DOWNLOADS}.get(fields[0])
+    if fields != ["probe"] and (not schema or len(fields) != 4 or
+                                any(v not in choices for v, choices in zip(fields[1:], schema))):
+        return Response(status_code=400)
+    print("refclip.v1|" + "|".join(fields), flush=True)
+    return Response(status_code=204, headers=HEADERS)
+
+
 app = Starlette(routes=[
     Route("/health", health),
+    Route("/api/usage", usage, methods=["POST"]),
     Route("/api/download", Download(), methods=["POST"]),
 ])
 app.add_middleware(CORSMiddleware, allow_origins=[ORIGIN], allow_methods=["POST"],
