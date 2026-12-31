@@ -378,8 +378,9 @@ async def health(request):
 
 
 # Only fixed labels may reach the private log. Never log the request or its headers.
-VISITS = ({"home", "youtube", "instagram"}, {"new", "return", "repeat", "unknown"},
-          {"direct", "google", "naver", "bing", "ai", "github", "blog", "x", "community", "share", "other", "internal"})
+VISITS = ({"home", "youtube", "instagram", "mobile"}, {"new", "return", "repeat", "unknown"},
+          {"direct", "google", "naver", "daum", "kakao", "bing", "ai", "github", "blog", "x",
+           "community", "share", "other", "internal"})
 DOWNLOADS = ({"youtube", "instagram"}, {"start", "success", "failure", "quality", "cancel"},
              {"1080p", "720p", "best", "resize"})
 event_times = deque()
